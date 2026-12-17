@@ -1,0 +1,10 @@
+# Blueprint для Render.com: New + → Blueprint → выбрать репозиторий
+services:
+  - type: web
+    name: stockwatch
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: SIMULATE
+        value: "30"   # на демо-стенде сразу идёт генератор событий; удалите строку, чтобы отключить
