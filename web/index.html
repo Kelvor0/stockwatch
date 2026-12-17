@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Склад · мониторинг остатков</title>
+  <script>
+    /* тема выставляется до отрисовки, чтобы страница не мигала */
+    try {
+      var t = localStorage.getItem('theme');
+      if (t !== 'light' && t !== 'dark' && t !== 'green') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+    } catch (e) { document.documentElement.dataset.theme = 'light'; }
+  </script>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">Ф</span>
+      <h1>Склад</h1>
+    </div>
+
+    <nav id="tabs" class="tabs" role="tablist" aria-label="Разделы"></nav>
+
+    <div class="right">
+      <span class="clock-wrap">
+        <span id="clock" class="clock" title="Текущее время склада"></span>
+        <span id="shifted" class="chip warn" hidden title="Время перемотано в демо-режиме">перемотано</span>
+      </span>
+      <span class="live" id="live" title="Связь с сервером: данные обновляются сами"><i></i><span>нет связи</span></span>
+      <div class="themes" role="group" aria-label="Тема оформления">
+        <span class="themes-label">Тема</span>
+        <button class="theme-btn" data-theme-set="light" aria-pressed="false" title="Светлая" aria-label="Светлая тема"></button>
+        <button class="theme-btn" data-theme-set="dark" aria-pressed="false" title="Тёмная" aria-label="Тёмная тема"></button>
+        <button class="theme-btn" data-theme-set="green" aria-pressed="false" title="Светло-зелёная" aria-label="Светло-зелёная тема"></button>
+      </div>
+      <details class="demo" id="demo">
+        <summary class="btn ghost small" title="Ускорить время и запустить автоматические заказы, чтобы посмотреть, как система реагирует">⚙ Симуляция ▾</summary>
+        <div class="demo-panel">
+          <p class="demo-title">Симуляция работы склада</p>
+          <p class="demo-intro">Здесь можно ускорить время и запустить автоматические заказы и поставки, чтобы увидеть, как система реагирует на события.</p>
+
+          <div class="demo-block">
+            <span class="demo-label">Перемотать время вперёд</span>
+            <div class="btn-group">
+              <button class="btn ghost small" data-advance="1">+1 ч</button>
+              <button class="btn ghost small" data-advance="6">+6 ч</button>
+              <button class="btn ghost small" data-advance="24">+1 сут</button>
+              <button class="btn ghost small" id="time-reset" title="Вернуть часы на реальное время. Уже списанные партии не восстанавливаются.">↺ Часы</button>
+            </div>
+            <span class="demo-hint">Продукты со временем портятся и списываются.</span>
+          </div>
+
+          <div class="demo-block">
+            <span class="demo-label">Автоматические заказы и поставки</span>
+            <select id="gen-scale" aria-label="Скорость автоматических заказов">
+              <option value="0">В реальном времени</option>
+              <option value="30">Быстро (1 с = 30 мин)</option>
+              <option value="120">Очень быстро (1 с = 2 ч)</option>
+            </select>
+            <button class="btn small" id="gen-toggle">▶ Запустить</button>
+          </div>
+
+          <div class="demo-block">
+            <span class="demo-label">Начать заново</span>
+            <button class="btn ghost small" id="demo-reset" title="Очистить склад и заново загрузить демонстрационные данные">Сбросить данные</button>
+            <span class="demo-hint">Вернёт склад и время к исходному состоянию.</span>
+          </div>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <main>
+    <!-- ГЛАВНАЯ -->
+    <section class="view" id="view-home">
+      <div id="banner"></div>
+      <div id="stats" class="stats"></div>
+
+      <div class="grid two">
+        <section class="card" id="card-stoplist">
+          <header>
+            <h2>Стоп-лист</h2>
+            <p class="hint">Блюда, которые сейчас нельзя заказать</p>
+          </header>
+          <div id="stoplist"></div>
+          <div id="forecast-wrap">
+            <h3>Скоро закончатся</h3>
+            <div id="forecast"></div>
+          </div>
+        </section>
+
+        <section class="card" id="card-hot">
+          <header>
+            <h2>Что продвигать</h2>
+            <p class="hint">Блюда из продуктов, которые скоро испортятся</p>
+          </header>
+          <div id="hot"></div>
+        </section>
+      </div>
+
+      <section class="card" id="card-expiring">
+        <header>
+          <h2>Истекает срок годности</h2>
+          <p class="hint">Использовать в первую очередь</p>
+        </header>
+        <div id="expiring"></div>
+      </section>
+    </section>
+
+    <!-- ЗАКАЗ -->
+    <section class="view" id="view-order" hidden>
+      <div class="grid two">
+        <section class="card">
+          <header>
+            <h2>Новый заказ</h2>
+            <p class="hint">Выберите блюда. Продукты спишутся сами — сначала те, что раньше испортятся.</p>
+          </header>
+          <div id="order-form"></div>
+        </section>
+
+        <section class="card">
+          <header>
+            <h2>Последние заказы</h2>
+            <p class="hint">Принятые и отклонённые из-за нехватки продуктов</p>
+          </header>
+          <ul class="log" id="recent-orders"></ul>
+          <p class="order-hint">Если для заказа не хватает хотя бы одного продукта, он отклоняется целиком, а склад не меняется.</p>
+        </section>
+      </div>
+    </section>
+
+    <!-- СКЛАД -->
+    <section class="view" id="view-stock" hidden>
+      <section class="card">
+        <header>
+          <h2>Остатки на складе</h2>
+          <p class="hint">Нажмите на продукт, чтобы увидеть его партии и сроки</p>
+        </header>
+        <div id="stock-filters" class="filters"></div>
+        <div id="stock"></div>
+      </section>
+    </section>
+
+    <!-- ПОСТАВКИ -->
+    <section class="view" id="view-supply" hidden>
+      <div class="grid two">
+        <section class="card">
+          <header>
+            <h2>Что стоит заказать у поставщика</h2>
+            <p class="hint">По тому, как быстро продукты расходуются и портятся</p>
+          </header>
+          <div id="supply"></div>
+        </section>
+
+        <section class="card" id="card-delivery">
+          <header>
+            <h2>Принять поставку</h2>
+            <p class="hint">Что привезли, сколько и на сколько дней продукт годен</p>
+          </header>
+          <div id="delivery-form"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ЖУРНАЛ -->
+    <section class="view" id="view-log" hidden>
+      <div class="grid two">
+        <section class="card">
+          <header>
+            <h2>Что происходило</h2>
+            <p class="hint">Последние события на складе</p>
+          </header>
+          <ul class="log" id="events"></ul>
+        </section>
+
+        <section class="card">
+          <header>
+            <h2>Итоги за 7 дней</h2>
+            <p class="hint">Списания и нехватка продуктов</p>
+          </header>
+          <div id="analytics"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
